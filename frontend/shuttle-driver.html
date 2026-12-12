@@ -12,13 +12,15 @@
     <form id="driver-accept">
       <label>本站交来的司机交班单 <input id="driver-order" type="file" accept=".json,application/json" required></label>
       <label>实际车辆代号 <input id="driver-vehicle" required maxlength="10"></label>
+      <label>弱网挂起毫秒数（可留空，也可在地址加 ?delay=900） <input id="driver-delay" type="number" min="0" max="10000" step="50" placeholder="例如 900"></label>
       <button>确认并下载</button>
     </form>
     <form id="driver-board" hidden>
       <label>实际登车的搭乘号 <select id="driver-boarding-code" required></select></label>
-      <button>登记登车并下载回执</button>
+      <button disabled>登记登车并下载回执</button>
     </form>
     <ul aria-label="本次确认的搭乘号" id="driver-riders"></ul>
+    <p id="driver-handoff-state" role="status"></p>
     <output id="driver-result" role="status"></output>
   </main>
   <script type="module" src="./shuttle-driver.js"></script>

@@ -49,6 +49,9 @@ export function acceptDriverOrder(order, vehicle) {
 
 export function createBoardingReceipt(order, vehicle, boardingId) {
   if (!order.seats || !order.riders.includes(boardingId)) throw new Error('请选择本车名单内的搭乘号。');
+  if (boardingWindowClosedAt(order.planId)) {
+    throw new Error('原车本次登车等待已结束，旧交班单不能再出具具有发车效力的登车回执。');
+  }
   const { acknowledgedAt, ...confirmed } = acceptDriverOrder(order, vehicle);
   return { ...confirmed, type: BOARDING, boardingId, boardedAt: acknowledgedAt };
 }
@@ -70,9 +73,25 @@ export function collectBoardingReceipt(receipt) {
     throw new Error('登车回执与本站发出的司机交班单不符。');
   }
   if (record.boarded?.[boardingId]) return record;
+  if (record.closedAt && Date.parse(boardedAt) > Date.parse(record.closedAt)) {
+    throw new Error('本次登车等待已结束，这份登车回执不再具有原车发车效力。');
+  }
   const updated = { ...record, boarded: { ...record.boarded, [boardingId]: boardedAt } };
   save(updated);
   return updated;
+}
+
+export function closeBoardingWindow(planId, closedAt) {
+  const record = driverHandoff(planId);
+  if (!record) throw new Error('请先发司机交班单。');
+  if (record.closedAt) return record;
+  const updated = { ...record, closedAt };
+  save(updated);
+  return updated;
+}
+
+export function boardingWindowClosedAt(planId) {
+  return driverHandoff(planId)?.closedAt;
 }
 
 function save(item) {

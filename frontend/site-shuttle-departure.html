@@ -47,6 +47,14 @@
         <button id="ride-confirm-button" disabled>签发搭乘确认</button>
       </form>
       <button id="ride-depart" type="button" disabled>确认指定车辆发车</button>
+      <button id="ride-stop-waiting" type="button" disabled>结束等待并按实际名单发车</button>
+      <form id="ride-connecting">
+        <label>接续车（确有空位） <select id="ride-connecting-plan" required></select></label>
+        <label>原搭乘确认号 <input id="ride-connecting-code" required maxlength="36"></label>
+        <button id="ride-connecting-button" type="submit" disabled>用原号在接续车办妥登车</button>
+        <button id="ride-connecting-withdraw" type="button" disabled>撤回接续办理（原车迟到回执到达时）</button>
+      </form>
+      <output id="ride-connecting-result" role="status"></output>
       <output id="ride-result" role="status"></output>
       <p id="ride-code" hidden>搭乘确认号 <code></code></p>
     </section>

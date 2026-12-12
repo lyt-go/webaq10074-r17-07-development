@@ -1,7 +1,8 @@
 import { renderBulletin } from './bulletin.js';
 import {
-  confirmRide, departPlannedRide, departShuttle, prepareDriverHandoff, prepareRidePlan,
-  receiveBoardingReceipt, receiveDriverHandoff, stationDepartures, stationRidePlans,
+  confirmConnectingRide, confirmRide, departPlannedRide, departShuttle, prepareDriverHandoff,
+  prepareRidePlan, receiveBoardingReceipt, receiveDriverHandoff, stationDepartures, stationRidePlans,
+  stopWaitingAndDepart, withdrawConnectingRide,
 } from './shuttle-departure-store.js';
 import { sameShift } from './shuttle-store.js';
 import { SITE_NOTICES, siteNotice } from './site-notice-store.js';
@@ -31,6 +32,13 @@ const rideConfirm = document.querySelector('#ride-confirm-button');
 const rideDepart = document.querySelector('#ride-depart');
 const rideResult = document.querySelector('#ride-result');
 const rideCode = document.querySelector('#ride-code');
+const rideStopWaiting = document.querySelector('#ride-stop-waiting');
+const connectingForm = document.querySelector('#ride-connecting');
+const connectingTarget = document.querySelector('#ride-connecting-plan');
+const connectingCode = document.querySelector('#ride-connecting-code');
+const connectingButton = document.querySelector('#ride-connecting-button');
+const connectingWithdraw = document.querySelector('#ride-connecting-withdraw');
+const connectingResult = document.querySelector('#ride-connecting-result');
 const driverIssue = document.querySelector('#ride-driver-issue');
 const driverFile = document.querySelector('#ride-driver-receipt');
 const driverStatus = document.querySelector('#ride-driver-status');
@@ -65,16 +73,32 @@ function refreshPlans(selected = plans.value) {
   const current = stationRidePlans(site).filter(plan => sameShift(plan.shift, shown));
   plans.replaceChildren(...current.map(plan => {
     const label = departures.some(record => record.planId === plan.id) ? '已发车' : '待发车';
-    const capacity = plan.seats ? ` / ${plan.seats} 席 · ${Object.keys(driverHandoff(plan.id)?.boarded ?? {}).length} 项已登车` : '';
+    const handoff = driverHandoff(plan.id);
+    const capacity = plan.seats
+      ? ` / ${plan.seats} 席 · ${Object.keys(handoff?.boarded ?? {}).length} 项已登车${handoff?.closedAt ? ' · 等待已结束' : ''}`
+      : '';
     return new Option(`${plan.vehicle} · ${plan.time} · ${plan.riders.length} 项已确认${capacity} · ${label}`, plan.id);
   }));
   if (current.some(plan => plan.id === selected)) plans.value = selected;
   const plan = current.find(entry => entry.id === plans.value);
   const open = plan && !departures.some(record => record.planId === plan.id);
+  const handoff = plan ? driverHandoff(plan.id) : undefined;
+  const closed = Boolean(handoff?.closedAt);
   driverIssue.disabled = updatingPlan || !open || !plan.riders.length;
   prepareButton.disabled = updatingPlan || !shown;
   rideConfirm.disabled = updatingPlan || !open;
   rideDepart.disabled = updatingPlan || !open || !plan.riders.length;
+  rideStopWaiting.disabled = updatingPlan || !open || !plan?.seats || !handoff
+    || !Object.keys(handoff.boarded ?? {}).length || closed;
+  const connectingOptions = current.filter(other => other.seats && other.id !== plans.value
+    && !departures.some(record => record.planId === other.id)
+    && other.riders.length < other.seats);
+  const previousConnecting = connectingTarget.value;
+  connectingTarget.replaceChildren(new Option('请选择有空位的接续车', ''),
+    ...connectingOptions.map(other => new Option(`${other.vehicle} · ${other.time} · 剩 ${other.seats - other.riders.length} 席`, other.id)));
+  if (connectingOptions.some(other => other.id === previousConnecting)) connectingTarget.value = previousConnecting;
+  connectingButton.disabled = updatingPlan || !plan?.seats || !closed;
+  connectingWithdraw.disabled = updatingPlan;
 }
 
 function refresh() {
@@ -176,7 +200,7 @@ function clearRideResult() {
   rideCode.querySelector('code').textContent = '';
 }
 
-async function changeRide(action, completed) {
+async function changeRide(action, completed, output = rideResult) {
   if (!shown || updatingPlan) return;
   const expected = shown;
   const planId = plans.value;
@@ -186,7 +210,7 @@ async function changeRide(action, completed) {
   try {
     completed(await action(expected, planId));
   } catch (error) {
-    rideResult.textContent = error.message;
+    output.textContent = error.message;
   } finally {
     updatingPlan = false;
     refresh();
@@ -203,8 +227,11 @@ prepareForm.addEventListener('submit', event => {
 
 plans.addEventListener('change', () => {
   clearRideResult();
+  connectingResult.textContent = '';
   refreshPlans();
 });
+
+connectingCode.addEventListener('input', () => { connectingResult.textContent = ''; });
 
 rideForm.addEventListener('submit', event => {
   event.preventDefault();
@@ -219,6 +246,51 @@ rideDepart.addEventListener('click', () => {
   changeRide((expected, planId) => departPlannedRide(site, expected, planId), () => {
     rideResult.textContent = '指定车辆本次发车已登记。';
   });
+});
+
+rideStopWaiting.addEventListener('click', () => {
+  changeRide((expected, planId) => stopWaitingAndDepart(site, expected, planId), outcome => {
+    const boarded = outcome.boardedRiders.map(rider => rider.id).join('、') || '无';
+    const waiting = outcome.waitingRiders.map(rider => rider.id).join('、') || '无';
+    rideResult.textContent = `已结束等待并按实际名单发车。实际登车：${boarded}；继续持原号办理：${waiting}。`;
+  });
+});
+
+async function changeConnecting(action, completed) {
+  if (!shown || updatingPlan) return;
+  const expected = shown;
+  const targetId = connectingTarget.value;
+  updatingPlan = true;
+  connectingResult.textContent = '';
+  refreshPlans();
+  try {
+    completed(await action(expected, targetId));
+  } catch (error) {
+    connectingResult.textContent = error.message;
+  } finally {
+    updatingPlan = false;
+    if (connectingTarget.querySelector(`option[value="${targetId}"]`)) connectingTarget.value = targetId;
+    refreshPlans();
+  }
+}
+
+connectingForm.addEventListener('submit', event => {
+  event.preventDefault();
+  changeConnecting(
+    (expected, targetId) => confirmConnectingRide(site, expected, targetId, connectingCode.value.trim().toLowerCase()),
+    rider => {
+      connectingResult.textContent = `搭乘号 ${rider.id} 已在接续车办妥，原搭乘号继续有效。`;
+    },
+  );
+});
+
+connectingWithdraw.addEventListener('click', () => {
+  changeConnecting(
+    (expected, targetId) => withdrawConnectingRide(site, expected, targetId, connectingCode.value.trim().toLowerCase()),
+    rider => {
+      connectingResult.textContent = `搭乘号 ${rider.id} 的接续办理已撤回，可收回原车迟到的登车回执。`;
+    },
+  );
 });
 
 driverIssue.addEventListener('click', () => {

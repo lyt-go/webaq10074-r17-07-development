@@ -408,9 +408,19 @@ rideLookup.addEventListener('submit', event => {
     rideLookupResult.textContent = '本站没有这份搭乘确认。';
     return;
   }
-  const { plan, departure, boardedAt } = match;
-  const status = departure ? `已发车于 ${departure.departedAt} · 车次 ${departure.id}`
-    : sameShift(siteNotice(site), plan.shift) ? '待发车' : '原班次已结束';
+  const { plan, rider, departure, boardedAt, closedAt, movedFromPlanId } = match;
+  let status;
+  if (departure) {
+    status = `已从车辆 ${plan.vehicle} 实际发车于 ${departure.departedAt} · 车次 ${departure.id}`;
+  } else if (movedFromPlanId) {
+    status = `原车已结束等待，已用原号转入接续车 ${plan.vehicle}，等待接续车发车`;
+  } else if (closedAt) {
+    status = `原车等待已于 ${closedAt} 结束，应到接续车持原号办理`;
+  } else if (sameShift(siteNotice(site), plan.shift)) {
+    status = '待发车';
+  } else {
+    status = '原班次已结束';
+  }
   const point = departure?.meetingPoint ? ` · 发车会合点 ${departure.meetingPoint.label}` : '';
   const boarding = boardedAt ? ` · 实际登车登记 ${boardedAt}` : '';
   rideLookupResult.textContent = `${site} · 车辆 ${plan.vehicle} · 计划 ${plan.time} · ${status}${point}${boarding}`;
